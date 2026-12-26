@@ -92,8 +92,8 @@ pub fn on_yuos() -> bool {
     #[cfg(target_os = "linux")]
     {
         let release = std::fs::read_to_string("/etc/os-release").unwrap_or_default();
-        let is_yuos = release.lines().any(|line| line.trim_matches('"') == "ID=yuos" || line == "ID=\"yuos\"");
-        is_yuos && aterm_term::shell::which("yu").is_some()
+        let is_yuos = release.lines().any(|line| matches!(line, "ID=yuos" | "ID=\"yuos\""));
+        is_yuos && (aterm_term::shell::which("yu").is_some() || std::path::Path::new("/usr/local/bin/yu").exists())
     }
     #[cfg(not(target_os = "linux"))]
     false
