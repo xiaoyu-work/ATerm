@@ -117,6 +117,9 @@ pub fn open(target: &Target, size: Size, host: &Host) -> io::Result<Session> {
             builder.args(launch.args);
             let cwd = cwd.clone().or_else(|| host.cwd.clone()).filter(|dir| dir.is_dir()).or_else(dirs::home_dir);
             if let Some(cwd) = cwd {
+                if integrated {
+                    builder.env("ATERM_CWD", &cwd);
+                }
                 builder.cwd(cwd);
             }
             for (name, value) in launch.env {

@@ -9,17 +9,15 @@ use std::{
 };
 
 const BASH: &str = r#"# ATerm shell integration
-if [ -z "$ATERM_LOGIN" ]; then
-    # Yu OS up to 0.1.0 moves every shell to the home directory from here.
-    if [ -f /etc/bash.bashrc ] && ! grep -q yuos/profile.sh /etc/bash.bashrc; then . /etc/bash.bashrc; fi
-    [ -f ~/.bashrc ] && . ~/.bashrc
-else
-    [ -f /etc/profile ] && . /etc/profile
-    if [ -f ~/.bash_profile ]; then . ~/.bash_profile
-    elif [ -f ~/.bash_login ]; then . ~/.bash_login
-    elif [ -f ~/.profile ]; then . ~/.profile
-    elif [ -f ~/.bashrc ]; then . ~/.bashrc
-    fi
+[ -n "$ATERM_LOGIN" ] && [ -f /etc/profile ] && . /etc/profile
+# Some systems move every shell to the home directory.
+[ -n "$ATERM_CWD" ] && cd "$ATERM_CWD"
+unset ATERM_CWD
+if [ -z "$ATERM_LOGIN" ]; then [ -f ~/.bashrc ] && . ~/.bashrc
+elif [ -f ~/.bash_profile ]; then . ~/.bash_profile
+elif [ -f ~/.bash_login ]; then . ~/.bash_login
+elif [ -f ~/.profile ]; then . ~/.profile
+elif [ -f ~/.bashrc ]; then . ~/.bashrc
 fi
 unset ATERM_LOGIN
 if [ -z "$__aterm_on" ]; then
