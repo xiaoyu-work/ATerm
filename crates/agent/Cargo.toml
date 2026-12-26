@@ -1,0 +1,23 @@
+[package]
+name = "aterm-agent"
+description = "The agent behind ATerm's @"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+dirs.workspace = true
+ureq = { version = "3", features = ["json"] }
+crossterm = "0.29"
+ignore = "0.4"
+globset = "0.4"
+grep-regex = "0.1"
+grep-searcher = "0.1"
+similar = "2"
+unicode-width = "0.2"
+aterm-term.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+yuos-sdk = { git = "https://github.com/YuOS-Labs/Yu-OS.git", tag = "yuos-sdk-v0.1.0.dev2026122601" }
