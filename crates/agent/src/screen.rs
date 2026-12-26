@@ -198,8 +198,10 @@ impl Screen {
             }
             self.line.push_str(&part.replace('\r', "").replace('\t', "    "));
         }
-        let table = self.line.trim_start().starts_with('|');
-        if !self.line.trim().is_empty() && !table && !self.line.trim_start().starts_with("```") {
+        // Rows of a table and the edges of code are only known once complete.
+        let line = self.line.trim();
+        let edge = line.starts_with("```") || line.bytes().all(|byte| byte == b'`');
+        if !line.is_empty() && !edge && !line.starts_with('|') {
             self.lead();
             let rows = self.line_rows(&self.line, true);
             self.paint(&rows);

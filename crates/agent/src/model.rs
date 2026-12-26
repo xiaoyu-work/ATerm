@@ -79,6 +79,31 @@ pub struct Tool {
     pub parameters: Value,
 }
 
+/// What the chosen provider offers.
+pub fn list(ai: &Ai) -> Result<Vec<String>, String> {
+    let Model::Server { url, key, azure: None, agent, .. } = Model::new(ai, false) else {
+        return Ok(Vec::new());
+    };
+    let mut request = agent.get(&format!("{url}/models"));
+    if !key.is_empty() {
+        // Anthropic lists its models only through its own header.
+        request = request.header("authorization", format!("Bearer {key}")).header("x-api-key", &key).header("anthropic-version", "2023-06-01");
+    }
+    let mut response = request.call().map_err(|error| error.to_string())?;
+    if !response.status().is_success() {
+        return Err(response.status().to_string());
+    }
+    let body: Value = response.body_mut().read_json().map_err(|error| error.to_string())?;
+    let mut names: Vec<String> = body["data"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|model| Some(model["id"].as_str()?.trim_start_matches("models/").to_owned()))
+        .collect();
+    names.sort();
+    Ok(names)
+}
+
 pub enum Model {
     #[cfg(target_os = "linux")]
     YuOs,

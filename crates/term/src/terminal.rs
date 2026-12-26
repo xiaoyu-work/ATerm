@@ -275,7 +275,10 @@ impl State {
     fn command_mark(&mut self, mark: &str, listener: &Listener) {
         match mark.as_bytes().first() {
             Some(b'A') => {
-                if self.phase != Phase::Prompt {
+                // Drawn again in place it is still the same prompt.
+                let again = self.phase == Phase::Prompt
+                    && self.input().is_none_or(|input| input.line == self.term.grid().cursor.point.line);
+                if !again {
                     self.phase = Phase::Prompt;
                     self.block += 1;
                 }
@@ -600,7 +603,10 @@ impl Terminal {
             host.env.push((name.into(), value.into()));
         }
         host.env.push(("ATERM_DIR".into(), dir.clone().into_os_string()));
-        if let Ok(binary) = std::env::current_exe() {
+        if let Ok(mut binary) = std::env::current_exe() {
+            if cfg!(windows) {
+                binary.set_file_name("aterm-agent.exe");
+            }
             host.env.push(("ATERM_BIN".into(), binary.into_os_string()));
         }
         let Session { mut reader, writer: mut output, control, wait, integrated } = session::open(target, size, &host)?;

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=ATerm
+Comment=A terminal with an agent behind @
+Comment[zh_CN]=用 @ 就能叫出 AI 的终端
+Exec=aterm
+Icon=aterm
+Terminal=false
+StartupWMClass=aterm
+Categories=System;TerminalEmulator;
+Keywords=shell;prompt;command;commandline;ssh;

@@ -239,8 +239,11 @@ impl Target {
                 .file_stem()
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_default(),
-            Self::Ssh { host, user, .. } if user.is_empty() => host.clone(),
-            Self::Ssh { host, user, .. } => format!("{user}@{host}"),
+            Self::Ssh { host, user, port, .. } => {
+                let user = if user.is_empty() { String::new() } else { format!("{user}@") };
+                let port = if *port == 22 { String::new() } else { format!(":{port}") };
+                format!("{user}{host}{port}")
+            }
             Self::Serial { port, .. } => port.rsplit('/').next().unwrap_or(port).into(),
             Self::Telnet { host, port, .. } => format!("{host}:{port}"),
         }

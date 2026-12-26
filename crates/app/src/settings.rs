@@ -34,6 +34,7 @@ pub struct State {
     pub page: Page,
     pub recording: Option<Action>,
     schemes: String,
+    models: Vec<String>,
     editing: Option<(Option<usize>, Draft)>,
 }
 
@@ -73,6 +74,7 @@ pub enum Message {
     ApiKey(String),
     BaseUrl(String),
     Model(String),
+    Models(Vec<String>),
     Edit(Option<usize>),
     Kind(usize),
     Draft(Field, String),
@@ -92,6 +94,10 @@ pub fn update(app: &mut App, id: window::Id, message: Message) -> Task<Main> {
     match message {
         Message::Page(page) => {
             (state.page, state.recording) = (page, None);
+            return if page == Page::Ai { models(app, id) } else { Task::none() };
+        }
+        Message::Models(models) => {
+            state.models = models;
             return Task::none();
         }
         Message::Schemes(query) => {
@@ -157,16 +163,36 @@ pub fn update(app: &mut App, id: window::Id, message: Message) -> Task<Main> {
         Message::Provider(name) => {
             app.config.ai.provider = name.into();
             (app.config.ai.base_url, app.config.ai.model) = Default::default();
+            state.models.clear();
+            app.save();
+            return models(app, id);
         }
         Message::ApiKey(key) => {
             let provider = app.config.ai.provider.clone();
             app.config.ai.keys.insert(provider, key.trim().into());
+            app.save();
+            return models(app, id);
         }
-        Message::BaseUrl(url) => app.config.ai.base_url = url.trim().into(),
+        Message::BaseUrl(url) => {
+            app.config.ai.base_url = url.trim().into();
+            app.save();
+            return models(app, id);
+        }
         Message::Model(model) => app.config.ai.model = model.trim().into(),
     }
     app.save();
     Task::none()
+}
+
+/// Ask the provider what it offers, as far as it can be asked yet.
+fn models(app: &App, id: window::Id) -> Task<Main> {
+    let ai = app.config.ai.clone();
+    if !aterm_agent::ready(&ai) {
+        return Task::none();
+    }
+    let (send, list) = iced::futures::channel::oneshot::channel();
+    std::thread::spawn(move || send.send(aterm_agent::models(&ai).unwrap_or_default()));
+    Task::perform(list, move |list| Main::Settings(id, Message::Models(list.unwrap_or_default())))
 }
 
 /// The next key pressed becomes the shortcut.
@@ -247,7 +273,7 @@ pub fn view<'a>(app: &'a App, id: window::Id, state: &'a State) -> View<'a> {
         Page::Look => appearance(app, state, send),
         Page::Terminal => terminal(app, send),
         Page::Connections => connections(app, state, send),
-        Page::Ai if !app.on_yuos => ai(app, send),
+        Page::Ai if !app.on_yuos => ai(app, state, send),
         Page::Ai => space().into(),
         Page::Keys => shortcuts(app, state, send),
     };
@@ -480,7 +506,7 @@ fn editor<'a>(app: &'a App, index: Option<usize>, draft: &'a Draft, send: impl F
     container(form).padding(Padding::ZERO.top(6.0).bottom(16.0)).into()
 }
 
-fn ai<'a>(app: &'a App, send: impl Fn(Message) -> Main + Copy + 'a) -> View<'a> {
+fn ai<'a>(app: &'a App, state: &'a State, send: impl Fn(Message) -> Main + Copy + 'a) -> View<'a> {
     let ai = &app.config.ai;
     let preset = aterm_agent::provider(&ai.provider);
     let options = aterm_agent::PROVIDERS.iter().map(|known| {
@@ -492,9 +518,13 @@ fn ai<'a>(app: &'a App, send: impl Fn(Message) -> Main + Copy + 'a) -> View<'a> 
         let entry = field(app, "", key, 340.0, move |key| send(Message::ApiKey(key))).secure(true);
         list = list.push(line(tr("API key", "API 密钥"), entry));
     }
-    list.push(line(tr("Model", "模型"), field(app, preset.model, &ai.model, 340.0, move |model| send(Message::Model(model)))))
+    list = list
         .push(line(tr("Address", "地址"), field(app, preset.url, &ai.base_url, 340.0, move |url| send(Message::BaseUrl(url)))))
-        .into()
+        .push(line(tr("Model", "模型"), field(app, preset.model, &ai.model, 340.0, move |model| send(Message::Model(model)))));
+    let known = state.models.contains(&ai.model);
+    let offered = state.models.iter().filter(|name| known || name.contains(ai.model.as_str())).take(60);
+    let names = offered.map(|name| word(app, name, *name == ai.model, send(Message::Model(name.clone()))));
+    list.push(row(names).spacing(18).wrap().vertical_spacing(8)).into()
 }
 
 fn shortcuts<'a>(app: &'a App, state: &'a State, send: impl Fn(Message) -> Main + Copy + 'a) -> View<'a> {

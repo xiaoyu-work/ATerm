@@ -266,17 +266,21 @@ fn pane<'a>(app: &'a App, pane: &'a Pane, focused: bool) -> View<'a> {
         right_click: app.config.right_click,
     };
     let composer = pane.composer.as_ref().map(|composer| self::composer(app, id, &composer.content));
-    let grid = Grid::new(terminal, style, &app.shortcuts, focused, composer, move |act| Message::Act(id, act));
+    let grid = Grid::new(terminal, style, &app.shortcuts, focused && !pane.ended, composer, move |act| Message::Act(id, act));
     let mut layers = stack![grid].width(Fill).height(Fill);
     if pane.ended {
-        let line = row![
-            text(tr("Disconnected", "已断开")).size(12.5),
-            pill(app, tr("Reconnect", "重新连接"), true, Message::Restart(id)),
-        ]
-        .spacing(14)
-        .align_y(Center);
-        let card = opaque(container(line).padding(Padding::from([8, 8]).left(16)).style(look.floating()));
-        layers = layers.push(container(card).center_x(Fill).align_bottom(Fill).padding(16));
+        let local = matches!(pane.target, aterm_term::Target::Local { .. });
+        let (ended, again) = if local {
+            (tr("It ended", "已退出"), tr("Open again ↵", "重新打开 ↵"))
+        } else {
+            (tr("Disconnected", "已断开"), tr("Reconnect ↵", "重新连接 ↵"))
+        };
+        let again = button(text(again).font(MEDIUM).size(13))
+            .padding(0)
+            .style(|_, _| button::Style { text_color: NOW, ..button::Style::default() })
+            .on_press(Message::Restart(id));
+        let line = row![text(ended).size(13).style(look.ink2()), again].spacing(16);
+        layers = layers.push(container(line).center_x(Fill).align_bottom(Fill).padding(18));
     }
     layers.into()
 }

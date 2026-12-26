@@ -7,155 +7,73 @@ on:
 
 permissions:
   contents: write
-  id-token: write
 
 jobs:
-  build-windows:
-    runs-on: windows-latest
+  build:
     strategy:
+      fail-fast: false
       matrix:
-        arch: [x64, arm64]
+        include:
+          - { system: linux, os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, formats: 'deb,appimage' }
+          - { system: linux, os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, formats: 'deb,appimage' }
+          - { system: macos, os: macos-latest, target: aarch64-apple-darwin, formats: 'app,dmg' }
+          - { system: macos, os: macos-latest, target: x86_64-apple-darwin, formats: 'app,dmg' }
+          - { system: windows, os: windows-latest, target: x86_64-pc-windows-msvc, formats: 'nsis' }
+          - { system: windows, os: windows-latest, target: aarch64-pc-windows-msvc, formats: 'nsis' }
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          fetch-depth: 0
+          targets: ${{ matrix.target }}
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-
-      - name: Enable Corepack (Yarn 4)
-        run: corepack enable
-
-      - name: Install dependencies
-        run: yarn install --immutable
-
-      - name: Build
-        run: yarn build
-
-      - name: Prepackage plugins
-        run: node scripts/prepackage-plugins.mjs
-
-      - name: Build Electron app
-        env:
-          ARCH: ${{ matrix.arch }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: node scripts/build-windows.mjs
-
-      # TODO: Add Azure Trusted Signing when personal Azure account is ready
-
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: windows-${{ matrix.arch }}
-          path: |
-            dist/aterm-*-setup-*.exe
-
-  build-macos:
-    runs-on: macos-latest
-    strategy:
-      matrix:
-        arch: [x86_64, arm64]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-
-      - name: Enable Corepack (Yarn 4)
-        run: corepack enable
-
-      - name: Install dependencies
-        run: yarn install --immutable
-
-      - name: Build
-        run: yarn build
-
-      - name: Prepackage plugins
-        run: node scripts/prepackage-plugins.mjs
-
-      - name: Build Electron app
-        env:
-          ARCH: ${{ matrix.arch }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CSC_LINK: ${{ secrets.CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          APPSTORE_USERNAME: ${{ secrets.APPSTORE_USERNAME }}
-          APPSTORE_PASSWORD: ${{ secrets.APPSTORE_PASSWORD }}
-        run: node scripts/build-macos.mjs
-
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: macos-${{ matrix.arch }}
-          path: |
-            dist/aterm-*-macos-*.dmg
-
-  build-linux:
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        arch: [x64]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-
-      - name: Enable Corepack (Yarn 4)
-        run: corepack enable
+      - uses: Swatinem/rust-cache@v2
 
       - name: Install system dependencies
-        run: sudo apt-get update && sudo apt-get install -y libfontconfig-dev
-
-      - name: Install dependencies
-        run: yarn install --immutable
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwayland-dev libxkbcommon-dev libudev-dev pkg-config
 
       - name: Build
-        run: yarn build
+        shell: bash
+        run: |
+          cargo build --release --locked -p aterm --target ${{ matrix.target }} \
+            ${{ runner.os == 'Windows' && '--features console-agent' || '' }}
+          mkdir -p target/release
+          cp target/${{ matrix.target }}/release/aterm* target/release/
 
-      - name: Prepackage plugins
-        run: node scripts/prepackage-plugins.mjs
-
-      - name: Build Electron app
+      - name: Package
+        shell: bash
         env:
-          ARCH: ${{ matrix.arch }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: node scripts/build-linux.mjs
+          APPLE_CERTIFICATE: ${{ secrets.CSC_LINK }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+        run: |
+          npm install --global @crabnebula/packager@0.11
+          # An empty certificate would be taken for a broken one.
+          [ -n "$APPLE_CERTIFICATE" ] || unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD
+          packager --config packaging/${{ matrix.system }}.toml --formats ${{ matrix.formats }} --target ${{ matrix.target }}
 
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
-          name: linux-${{ matrix.arch }}
+          name: ${{ matrix.target }}
+          if-no-files-found: error
           path: |
-            dist/aterm-*-linux-*.deb
-            dist/aterm-*-linux-*.rpm
-            dist/aterm-*-linux-*.AppImage
+            dist/*.deb
+            dist/*.AppImage
+            dist/*.dmg
+            dist/*-setup.exe
 
   publish:
-    needs: [build-windows, build-macos, build-linux]
+    needs: build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Download all artifacts
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
 
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v2
         with:
           draft: true
           generate_release_notes: true
           files: dist/*
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

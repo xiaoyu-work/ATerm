@@ -23,7 +23,7 @@ pub struct Host {
 
 impl Default for Host {
     fn default() -> Self {
-        Self { name: "aterm", id: "com.aterm.ATerm" }
+        Self { name: "aterm", id: "aterm" }
     }
 }
 

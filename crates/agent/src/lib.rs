@@ -18,6 +18,7 @@ use aterm_term::{
 };
 use serde::{Deserialize, Serialize};
 
+pub use model::list as models;
 use model::{Model, Turn};
 use screen::Screen;
 use tools::Tools;
@@ -30,6 +31,8 @@ pub struct Question {
     pub cwd: Option<PathBuf>,
     pub blocks: Vec<Command>,
     pub tail: String,
+    /// Whether the window found itself on Yu OS; the shell may see it differently.
+    pub on_yuos: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -126,7 +129,7 @@ pub fn run(paths: &Paths, id: &str) -> Result<(), Box<dyn Error>> {
         std::fs::read(&saved).ok().and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or_default();
     let cwd = question.cwd.clone().or_else(|| std::env::current_dir().ok()).unwrap_or_default();
     let mut screen = Screen::begin(&question.shown)?;
-    let mut model = Model::new(&config.ai, on_yuos());
+    let mut model = Model::new(&config.ai, question.on_yuos);
     let mut tools = Tools::new(cwd.clone(), paths.config.clone(), std::mem::take(&mut session.allowed), session.planning);
 
     session.turns.push(Turn::User(prompt::question(&question)));

@@ -230,7 +230,10 @@ impl<'a> Plan<'a> {
         } else if line == self.top {
             0.0
         } else {
-            above(self.mark(line - 1), self.mark(line))
+            let (previous, this) = (self.mark(line - 1), self.mark(line));
+            // Prompts nothing was run at stay together.
+            let unused = matches!((previous, this), (Some(Mark::Prompt(id)), Some(Mark::Prompt(_))) if !self.screen.blocks.contains_key(&id));
+            if unused { 0.0 } else { above(previous, this) }
         }
     }
 
@@ -715,8 +718,13 @@ impl<Message> Grid<'_, Message> {
     }
 
     fn draw_cursor(&self, renderer: &mut iced::Renderer, state: &State, screen: &Screen, cell: Rectangle, point: Cell, clip: Rectangle) {
+        let mut cell = cell;
         if state.asked {
-            return self.sign(renderer, state, cell.x, cell.y, clip);
+            self.sign(renderer, state, cell.x, cell.y, clip);
+            cell.x += state.width * 2.0;
+            if state.preedit.is_none() {
+                return;
+            }
         }
         if let Some(preedit) = state.preedit.as_ref().filter(|text| !text.is_empty()) {
             let text = Rc::new(self.shape(preedit, self.style.font, self.style.size, Shaping::Advanced));

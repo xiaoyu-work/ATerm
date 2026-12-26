@@ -84,7 +84,7 @@ const ZPROFILE: &str = r#"[[ -f "${ATERM_ZDOTDIR:-$HOME}/.zprofile" ]] && source
 const FISH: &str = r#"# ATerm shell integration
 if not set -q __aterm_on
     set -g __aterm_on 1
-    functions -q fish_prompt; or function fish_prompt; echo '> '; end
+    functions -q fish_prompt; or function fish_prompt; printf '> '; end
     functions -c fish_prompt __aterm_inner_prompt
     function fish_prompt
         printf '\e]133;A\a'

@@ -4,7 +4,7 @@ use std::{
     collections::{BTreeMap, HashMap},
     path::PathBuf,
     sync::{Arc, Mutex, OnceLock},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use aterm_term::{
@@ -83,6 +83,7 @@ pub struct Pane {
     pub terminal: Option<Arc<Terminal>>,
     pub problem: Option<String>,
     pub ended: bool,
+    started: Instant,
     pub composer: Option<Composer>,
     pub find: Option<Find>,
 }
@@ -201,7 +202,9 @@ pub fn run(host: Host, paths: Paths, target: Target, cwd: Option<PathBuf>) -> ic
     let mut daemon = iced::daemon(boot, App::update, view::window)
         .title(App::title)
         .theme(|app: &App, _| app.look.theme())
-        .style(|app: &App, _| theme::Style { background_color: iced::Color::TRANSPARENT, text_color: app.look.ink })
+        // Transparent for the round corners, but iced shows text being composed
+        // on this colour.
+        .style(|app: &App, _| theme::Style { background_color: app.look.card.scale_alpha(0.0), text_color: app.look.ink })
         .subscription(App::subscription)
         .default_font(look::UI)
         .antialiasing(true);
@@ -346,7 +349,7 @@ impl App {
     fn open_pane(&mut self, target: Target, cwd: Option<PathBuf>, size: Size) -> Pane {
         let id = self.id();
         let mut pane =
-            Pane { id, target, terminal: None, problem: None, ended: false, composer: None, find: None };
+            Pane { id, target, terminal: None, problem: None, ended: false, started: Instant::now(), composer: None, find: None };
         self.start(&mut pane, cwd, size);
         pane
     }
@@ -563,7 +566,7 @@ impl App {
             code: block.code,
             cwd: block.cwd,
         });
-        let request = aterm_agent::Question { shown, question, cwd, blocks: blocks.collect(), tail };
+        let request = aterm_agent::Question { shown, question, cwd, blocks: blocks.collect(), tail, on_yuos: self.on_yuos };
         let path = terminal.dir.join(format!("{number}.json"));
         let saved = serde_json::to_vec(&request).map_err(std::io::Error::other);
         match saved.and_then(|text| aterm_term::config::write_private(&path, &text)) {
@@ -705,6 +708,7 @@ impl App {
                     terminal: None,
                     problem: None,
                     ended: false,
+                    started: Instant::now(),
                     composer: None,
                     find: None,
                 };
@@ -948,8 +952,10 @@ impl App {
             }
             TermEvent::Exited(code) => {
                 let Some(pane) = self.pane(id) else { return Task::none() };
+                // Keep what it said when a connection dropped or nothing ever ran.
                 let remote = !matches!(pane.target, Target::Local { .. });
-                if remote && *code != Some(0) {
+                let failed = pane.started.elapsed() < Duration::from_secs(3);
+                if (remote || failed) && *code != Some(0) {
                     pane.ended = true;
                     pane.composer = None;
                 } else {
@@ -1062,7 +1068,10 @@ impl App {
                 window.size = size;
                 return window::is_maximized(id).map(move |on| Message::Maximized(id, on));
             }
-            window::Event::Focused => window.focused = true,
+            window::Event::Focused => {
+                window.focused = true;
+                return window::is_maximized(id).map(move |on| Message::Maximized(id, on));
+            }
             window::Event::Unfocused => {
                 window.focused = false;
                 window.dragging = None;
@@ -1126,6 +1135,11 @@ impl App {
                     y: Some((palette.picked as f32 - 5.0).max(0.0) * 34.0),
                 });
             }
+        }
+        if key == Key::Named(Named::Enter)
+            && let Some(ended) = self.focused(id).filter(|pane| pane.ended).map(|pane| pane.id)
+        {
+            return self.update(Message::Restart(ended));
         }
         match self.shortcuts.find(&key, modifiers) {
             Some(action) => self.perform(id, action),

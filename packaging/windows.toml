@@ -1,0 +1,15 @@
+# The agent is a second program here: Windows gives a program either windows or
+# a console, and `@` needs the console.
+name = "aterm"
+product-name = "ATerm"
+identifier = "org.aterm"
+version = "2.0.0"
+description = "A terminal with an agent behind @"
+homepage = "https://github.com/xiaoyu-work/ATerm"
+authors = ["Xiaoyu Zhang <zxiaoyu.work@gmail.com>"]
+license-file = "../LICENSE"
+category = "DeveloperTool"
+out-dir = "../dist"
+binaries-dir = "../target/release"
+binaries = [{ path = "aterm", main = true }, { path = "aterm-agent" }]
+icons = ["../assets/icons/icon.ico"]
