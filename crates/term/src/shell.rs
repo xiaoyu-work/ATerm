@@ -10,7 +10,8 @@ use std::{
 
 const BASH: &str = r#"# ATerm shell integration
 if [ -z "$ATERM_LOGIN" ]; then
-    [ -f /etc/bash.bashrc ] && . /etc/bash.bashrc
+    # Yu OS up to 0.1.0 moves every shell to the home directory from here.
+    if [ -f /etc/bash.bashrc ] && ! grep -q yuos/profile.sh /etc/bash.bashrc; then . /etc/bash.bashrc; fi
     [ -f ~/.bashrc ] && . ~/.bashrc
 else
     [ -f /etc/profile ] && . /etc/profile
