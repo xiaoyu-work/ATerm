@@ -110,14 +110,51 @@ fn short(title: &str, most: usize) -> String {
     out
 }
 
-fn bar<'a>(app: &'a App, id: window::Id, window: &'a Window) -> View<'a> {
-    let count = window.tabs.len().max(1) as f32;
-    let room = ((window.size.width - 330.0) / count).clamp(44.0, 210.0);
-    let most = ((room - 46.0) / 6.6).max(2.0) as usize;
-    let mut tabs = row![].spacing(3).align_y(Center);
-    for (index, tab) in window.tabs.iter().enumerate() {
-        tabs = tabs.push(self::tab(app, id, window, tab, index == window.active, most));
+/// Tabs share the bar equally: wide while there is room, narrower as more
+/// open, and past that they scroll.
+const WIDEST: f32 = 220.0;
+const NARROWEST: f32 = 76.0;
+const APART: f32 = 3.0;
+
+pub fn tabs_id(id: window::Id) -> Id {
+    Id::from(format!("tabs-{id:?}"))
+}
+
+fn finding(window: &Window) -> Option<(&Pane, &crate::app::Find)> {
+    match &window.tabs.get(window.active)?.content {
+        Content::Panes { panes, focus } => panes.get(*focus).and_then(|pane| Some((pane, pane.find.as_ref()?))),
+        Content::Settings => None,
     }
+}
+
+/// How wide each tab is, and how much room they have together.
+pub fn tab_width(window: &Window) -> (f32, f32) {
+    // The buttons on both sides, and a place to grab the window by.
+    let tools = if finding(window).is_some() { 365.0 } else { 93.0 };
+    let controls = if cfg!(target_os = "macos") { 69.0 } else { 106.0 };
+    let free = (window.size.width - 18.0 - 31.0 - 40.0 - tools - controls).max(NARROWEST);
+    let count = window.tabs.len().max(1) as f32;
+    let width = ((free + APART) / count - APART).clamp(NARROWEST, WIDEST);
+    (width, free.min((width + APART) * count - APART))
+}
+
+/// How far to scroll for the active tab to sit in the middle.
+pub fn tab_offset(window: &Window) -> f32 {
+    let (width, room) = tab_width(window);
+    ((width + APART) * window.active as f32 - (room - width) / 2.0).max(0.0)
+}
+
+fn bar<'a>(app: &'a App, id: window::Id, window: &'a Window) -> View<'a> {
+    let (width, room) = tab_width(window);
+    let mut tabs = row![].spacing(APART);
+    for (index, tab) in window.tabs.iter().enumerate() {
+        tabs = tabs.push(self::tab(app, id, window, tab, index == window.active, width));
+    }
+    let tabs = scrollable(tabs)
+        .id(tabs_id(id))
+        .direction(scrollable::Direction::Horizontal(scrollable::Scrollbar::hidden()))
+        .width(room);
+    let tabs = mouse_area(tabs).on_scroll(move |delta| Message::TabScroll(id, delta));
     let empty = mouse_area(container(space()).width(Fill).height(Fill))
         .on_press(Message::Move(id))
         .on_double_click(Message::Maximize(id))
@@ -130,11 +167,7 @@ fn bar<'a>(app: &'a App, id: window::Id, window: &'a Window) -> View<'a> {
         .push(tabs)
         .push(icon_button(app, Icon::Plus, Message::Do(id, Action::NewTab)))
         .push(empty);
-    let finding = match window.tabs.get(window.active).map(|tab| &tab.content) {
-        Some(Content::Panes { panes, focus }) => panes.get(*focus).and_then(|pane| Some((pane, pane.find.as_ref()?))),
-        _ => None,
-    };
-    line = match finding {
+    line = match finding(window) {
         Some((pane, find)) => line.push(self::find(app, pane, find)),
         None => line
             .push(icon_button(app, Icon::Split, Message::Do(id, Action::SplitRight)))
@@ -151,14 +184,14 @@ fn bar<'a>(app: &'a App, id: window::Id, window: &'a Window) -> View<'a> {
     line.into()
 }
 
-fn tab<'a>(app: &'a App, id: window::Id, window: &'a Window, tab: &'a Tab, on: bool, most: usize) -> View<'a> {
+fn tab<'a>(app: &'a App, id: window::Id, window: &'a Window, tab: &'a Tab, on: bool, width: f32) -> View<'a> {
     let look = app.look;
     let ink = if on { look.ink } else { look.ink3 };
     if let Some((_, name)) = window.renaming.as_ref().filter(|(renamed, _)| *renamed == tab.id) {
         let field = text_input("", name)
             .id(RENAME)
             .size(12.5)
-            .width(140)
+            .width(width)
             .padding([5, 10])
             .style(look.field())
             .on_input(move |text| Message::Rename(id, text))
@@ -172,9 +205,15 @@ fn tab<'a>(app: &'a App, id: window::Id, window: &'a Window, tab: &'a Tab, on: b
     } else {
         container(if matches!(tab.content, Content::Settings) { space().into() } else { dot(app, tab) }).center(14).into()
     };
-    let title = text(short(&tab.title(), most)).font(if on { MEDIUM } else { look::UI }).size(12.5).wrapping(text::Wrapping::None);
+    let title = short(&tab.title(), ((width - 40.0) / 6.6) as usize);
+    let title = text(title).font(if on { MEDIUM } else { look::UI }).size(12.5).wrapping(text::Wrapping::None);
     let face = row![mark, title.style(move |_| text::Style { color: Some(ink) })].spacing(6).align_y(Center);
-    let face = container(face).height(30).padding([0, 9]).align_y(Center).clip(true);
+    let face = container(face).width(width).height(30).padding([0, 10]).align_y(Center).clip(true);
+    let face = face.style(move |_| container::Style {
+        background: on.then_some(look.fill.into()),
+        border: border::rounded(9),
+        ..container::Style::default()
+    });
     mouse_area(face)
         .on_press(Message::Drag(id, tab.id))
         .on_release(Message::DragEnd(id))

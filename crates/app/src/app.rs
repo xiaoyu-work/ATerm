@@ -18,7 +18,7 @@ use iced::{
     futures::{SinkExt, StreamExt, channel::mpsc},
     keyboard::{self, Key, Modifiers, key::Named},
     system, theme, touch,
-    widget::{operation, pane_grid, text_editor},
+    widget::{operation, pane_grid, scrollable::AbsoluteOffset, text_editor},
     window,
 };
 
@@ -144,6 +144,7 @@ pub enum Message {
     CloseSure(window::Id, u64),
     CloseWindow(window::Id),
     Over(window::Id, Option<u64>),
+    TabScroll(window::Id, iced::mouse::ScrollDelta),
     Drag(window::Id, u64),
     DragEnd(window::Id),
     Rename(window::Id, String),
@@ -542,7 +543,7 @@ impl App {
                 window.active = window.tabs.len() - 1;
             }
         }
-        Task::none()
+        self.show_tab(id)
     }
 
     // ---- Questions for the agent
@@ -625,6 +626,7 @@ impl App {
                 self.hide(window);
                 let cwd = self.focused(window).and_then(|pane| pane.terminal.as_ref()).and_then(|terminal| terminal.cwd());
                 self.open_tab(window, target, cwd);
+                return self.show_tab(window);
             }
             Message::Select(id, tab) => {
                 if let Some(window) = self.windows.get_mut(&id)
@@ -662,6 +664,14 @@ impl App {
                         }
                     }
                 }
+            }
+            Message::TabScroll(id, delta) => {
+                // A wheel only turns up and down.
+                let by = match delta {
+                    iced::mouse::ScrollDelta::Lines { y, .. } => y * 60.0,
+                    iced::mouse::ScrollDelta::Pixels { y, .. } => y,
+                };
+                return operation::scroll_by(view::tabs_id(id), AbsoluteOffset { x: -by, y: 0.0 });
             }
             Message::Drag(id, tab) => {
                 if let Some(window) = self.windows.get_mut(&id) {
@@ -1066,7 +1076,8 @@ impl App {
         match event {
             window::Event::Resized(size) | window::Event::Opened { size, .. } => {
                 window.size = size;
-                return window::is_maximized(id).map(move |on| Message::Maximized(id, on));
+                let maximized = window::is_maximized(id).map(move |on| Message::Maximized(id, on));
+                return Task::batch([maximized, self.show_tab(id)]);
             }
             window::Event::Focused => {
                 window.focused = true;
@@ -1130,7 +1141,7 @@ impl App {
                 && step > 0
             {
                 palette.picked = (palette.picked + step) % count;
-                return operation::scroll_to(view::PALETTE, iced::widget::scrollable::AbsoluteOffset {
+                return operation::scroll_to(view::PALETTE, AbsoluteOffset {
                     x: Some(0.0),
                     y: Some((palette.picked as f32 - 5.0).max(0.0) * 34.0),
                 });
@@ -1147,7 +1158,20 @@ impl App {
         }
     }
 
+    fn show_tab(&self, id: window::Id) -> Task<Message> {
+        let Some(window) = self.windows.get(&id) else { return Task::none() };
+        let x = view::tab_offset(window);
+        operation::scroll_to(view::tabs_id(id), AbsoluteOffset { x: Some(x), y: None })
+    }
+
     fn perform(&mut self, id: window::Id, action: Action) -> Task<Message> {
+        let place = |app: &Self| app.windows.get(&id).map(view::tab_offset);
+        let before = place(self);
+        let task = self.act_on(id, action);
+        if place(self) == before { task } else { Task::batch([task, self.show_tab(id)]) }
+    }
+
+    fn act_on(&mut self, id: window::Id, action: Action) -> Task<Message> {
         self.hide(id);
         let line = self.line();
         let pane = self.focused(id).map(|pane| pane.id);
